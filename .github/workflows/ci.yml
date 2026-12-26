@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - ready_for_review
+      - synchronize
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The YAML source: the compiler's tests, and that it compiles.
+  compile:
+    runs-on: ubuntu-26.04
+    if: github.event.pull_request.draft != true
+    timeout-minutes: 10
+    steps:
+      - name: Check out the catalog
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: tools/compile/go.mod
+          cache-dependency-path: tools/compile/go.sum
+
+      - name: Test the compiler
+        working-directory: tools/compile
+        run: |
+          set -euo pipefail
+          test -z "$(gofmt -l . | tee /dev/stderr)"
+          go vet ./...
+          go test ./...
+
+      - name: Compile the catalog
+        working-directory: tools/compile
+        run: go run . -o "$RUNNER_TEMP/catalog.json" ../..
+
+  # The policy: app-listener's own loader and catalog tests, on this pull request's catalog.
+  validate:
+    runs-on: ubuntu-26.04
+    if: github.event.pull_request.draft != true
+    timeout-minutes: 30
+    steps:
+      - name: Check out app-listener
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Virgula0/app-listener
+          ref: main
+          persist-credentials: false
+
+      # Until app-listener's main can load a catalog file (Virgula0/app-listener#144). Remove then.
+      - name: Use the app-listener pull request that loads catalogs
+        run: |
+          set -euo pipefail
+          grep -q '^catalog-dev:' Makefile && exit 0
+          git fetch --depth=1 origin refs/pull/144/head
+          git checkout --quiet FETCH_HEAD
+          grep -q '^catalog-dev:' Makefile || { echo "::error::app-listener can't load a catalog yet"; exit 1; }
+
+      - name: Check out the catalog as its submodule
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: catalog
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # The launch rule limits are the guard's, whose eBPF bindings aren't committed.
+      - name: Generate the guard's eBPF bindings (pinned builder image)
+        run: |
+          set -euo pipefail
+          make build-image
+          docker run --rm \
+            -v /sys/kernel/btf/vmlinux:/sys/kernel/btf/vmlinux:ro \
+            -v "$PWD:/app/app-listener:rw" \
+            -e HOME=/tmp -e GOCACHE=/tmp/.gocache -e GOPATH=/tmp/gopath -e GOMODCACHE=/tmp/gopath/pkg/mod \
+            -w /app/app-listener \
+            app-listener-builder:local \
+            make generate-guard
+
+      - name: Validate the catalog
+        run: make catalog-dev
