@@ -7,13 +7,22 @@ on:
       - reopened
       - ready_for_review
       - synchronize
+  # release.yml runs the same jobs on main, then signs what they built.
+  workflow_call:
+    outputs:
+      release:
+        description: "'true' when catalog.yaml's version is not released yet"
+        value: ${{ jobs.validate.outputs.release }}
+      sha256:
+        description: The compiled catalog's hash, from a runner that ran only the compiler
+        value: ${{ jobs.compile.outputs.sha256 }}
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The YAML source: the compiler's tests, and that it compiles.
@@ -21,6 +30,8 @@ jobs:
     runs-on: ubuntu-26.04
     if: github.event.pull_request.draft != true
     timeout-minutes: 10
+    outputs:
+      sha256: ${{ steps.compile.outputs.sha256 }}
     steps:
       - name: Check out the catalog
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,14 +53,21 @@ jobs:
           go test ./...
 
       - name: Compile the catalog
+        id: compile
         working-directory: tools/compile
-        run: go run . -o "$RUNNER_TEMP/catalog.json" ../..
+        run: |
+          set -euo pipefail
+          go run . -o "$RUNNER_TEMP/catalog.json" ../..
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/catalog.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-  # The policy: app-listener's own loader and catalog tests, on this pull request's catalog.
+  # The policy: app-listener's own loader and catalog tests, then its rules for what may follow the
+  # last release. The run's summary lists every change since it.
   validate:
     runs-on: ubuntu-26.04
     if: github.event.pull_request.draft != true
     timeout-minutes: 30
+    outputs:
+      release: ${{ steps.release.outputs.release }}
     steps:
       - name: Check out app-listener
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,10 +80,10 @@ jobs:
       - name: Use the app-listener pull request that loads catalogs
         run: |
           set -euo pipefail
-          grep -q '^catalog-dev:' Makefile && exit 0
+          test -d tools/catalogrelease && exit 0
           git fetch --depth=1 origin refs/pull/144/head
           git checkout --quiet FETCH_HEAD
-          grep -q '^catalog-dev:' Makefile || { echo "::error::app-listener can't load a catalog yet"; exit 1; }
+          test -d tools/catalogrelease || { echo "::error::app-listener can't check a catalog release yet"; exit 1; }
 
       - name: Check out the catalog as its submodule
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,3 +111,46 @@ jobs:
 
       - name: Validate the catalog
         run: make catalog-dev
+
+      # Fails unless GitHub answers: taking an error for "no release yet" would restart the serial.
+      - name: Fetch the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq length)
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq length)
+          if [ "$releases" = 0 ] && [ "$tags" = 0 ]; then
+            echo "no release yet"
+            exit 0
+          fi
+          gh release download --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/last" \
+            --pattern catalog.json --pattern index.json --pattern index.json.sig
+
+      - name: Compare with the last release and build the next one
+        id: release
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release"
+          mkdir "$out"
+          args=(-out "$out")
+          if [ -d "$RUNNER_TEMP/last" ]; then args+=(-prev "$RUNNER_TEMP/last"); fi
+          ok=true
+          go run ./tools/catalogrelease "${args[@]}" internal/install/embeds/catalog.json > "$out/changes.txt" || ok=false
+          cat "$out/changes.txt"
+          { echo '```diff'; head -c 900000 "$out/changes.txt"; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          $ok
+          if [ -f "$out/index.json" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::catalog.yaml's version is already released: raise it to publish these changes"
+          fi
+
+      - name: Keep the unsigned release
+        if: steps.release.outputs.release == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unsigned-release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 30 # as long as an approval may wait

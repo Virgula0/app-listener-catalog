@@ -1,5 +1,9 @@
 # MAJOR is the format number (an app refuses one it doesn't know), so it changes only with the format.
 version: 1.0.0
+# When an entry needs a newer app-listener (a new field, event or hook), name the first that has it, on
+# both channels: older ones then stay on the release before.
+#   min_app: 0.5.0
+#   min_prerelease: 20261228-000000
 
 # In order: the installer offers entries in this order.
 files:
