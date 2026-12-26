@@ -16,8 +16,10 @@ import (
 )
 
 type catalog struct {
-	Version string           `json:"version"`
-	Entries []map[string]any `json:"entries"`
+	Version       string           `json:"version"`
+	MinApp        string           `json:"min_app,omitempty"`
+	MinPrerelease string           `json:"min_prerelease,omitempty"`
+	Entries       []map[string]any `json:"entries"`
 }
 
 type sets struct {
@@ -56,7 +58,7 @@ func run(dir, out string) error {
 
 // compile returns dir's catalog as JSON: the same source always gives the same bytes.
 func compile(dir string) ([]byte, error) {
-	version, files, err := readRoot(filepath.Join(dir, "catalog.yaml"))
+	c, files, err := readRoot(filepath.Join(dir, "catalog.yaml"))
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +66,6 @@ func compile(dir string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := catalog{Version: version}
 	for _, f := range files {
 		path := filepath.Join(dir, "entries", f+".yaml")
 		v, err := readYAML(path)
@@ -97,25 +98,32 @@ func compile(dir string) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-func readRoot(path string) (version string, files []string, err error) {
+func readRoot(path string) (c *catalog, files []string, err error) {
 	v, err := readYAML(path)
 	if err != nil {
-		return "", nil, err
+		return nil, nil, err
 	}
 	m, _ := v.(map[string]any)
-	version, _ = m["version"].(string)
+	c = &catalog{}
+	for key, field := range map[string]*string{"version": &c.Version, "min_app": &c.MinApp, "min_prerelease": &c.MinPrerelease} {
+		item, set := m[key]
+		if *field, _ = item.(string); set && *field == "" {
+			return nil, nil, fmt.Errorf("%s: %s is not a string", path, key)
+		}
+		delete(m, key)
+	}
 	list, _ := m["files"].([]any)
-	if version == "" || len(list) == 0 || len(m) != 2 {
-		return "", nil, fmt.Errorf("%s: wants a version and the entry files, nothing else", path)
+	if c.Version == "" || len(list) == 0 || len(m) != 1 {
+		return nil, nil, fmt.Errorf("%s: wants a version, the entry files and optionally min_app and min_prerelease", path)
 	}
 	for _, f := range list {
 		name, ok := f.(string)
 		if !ok || name != filepath.Base(name) {
-			return "", nil, fmt.Errorf("%s: %v is not a file name", path, f)
+			return nil, nil, fmt.Errorf("%s: %v is not a file name", path, f)
 		}
 		files = append(files, name)
 	}
-	return version, files, nil
+	return c, files, nil
 }
 
 // checkAllListed refuses an entry file catalog.yaml forgot: its apps would silently lose protection.

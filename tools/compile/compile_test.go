@@ -73,12 +73,25 @@ func TestCompileExpandsSets(t *testing.T) {
 	}
 }
 
+func TestCompileKeepsRequirements(t *testing.T) {
+	got, err := compile(tree(t, map[string]string{"catalog.yaml": "version: 1.2.0\nmin_app: 0.5.0\n" +
+		"min_prerelease: 20261228-000000\nfiles: [a]\n"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"version":"1.2.0","min_app":"0.5.0","min_prerelease":"20261228-000000","entries":`
+	if flat := strings.NewReplacer("\n", "", " ", "").Replace(string(got)); !strings.HasPrefix(flat, want) {
+		t.Errorf("got %s", flat)
+	}
+}
+
 func TestCompileRefuses(t *testing.T) {
 	for name, files := range map[string]map[string]string{
 		"unlisted file":     {"entries/b.yaml": "- id: b\n"},
 		"missing file":      {"entries/a.yaml": ""},
 		"path as file":      {"catalog.yaml": "version: 1.0.0\nfiles: [../a]\n"},
 		"unknown root key":  {"catalog.yaml": "version: 1.0.0\nfiles: [a]\nx: y\n"},
+		"number as min_app": {"catalog.yaml": "version: 1.0.0\nmin_app: 5\nfiles: [a]\n"},
 		"unknown rule set":  {"entries/a.yaml": "- id: a\n  launch_rules: {w: [{use: nope}]}\n"},
 		"use beside a rule": {"entries/a.yaml": "- id: a\n  launch_rules: {w: [{use: home, env: X}]}\n"},
 		"unknown whitelist": {"entries/a.yaml": "- id: a\n  whitelist_use: [nope]\n"},

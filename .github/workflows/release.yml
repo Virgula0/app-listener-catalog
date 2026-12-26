@@ -1,0 +1,106 @@
+name: Release
+
+# On every merge to main: the checks of ci.yml, then, when catalog.yaml's version is not released yet,
+# sign its index (once the RELEASE_SIGNING_KEY environment's reviewer approves) and publish it.
+#
+# The key can open every user's secrets, so `sign` runs on a fresh runner with GitHub's own actions
+# only and no repository code. It signs the index, which pins the catalog by hash.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time: each index continues the one released before it.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  sign:
+    needs: ci
+    if: needs.ci.outputs.release == 'true'
+    runs-on: ubuntu-26.04
+    environment: RELEASE_SIGNING_KEY
+    timeout-minutes: 10
+    steps:
+      - name: Check out the public key only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: app-listener-catalog.pub
+          sparse-checkout-cone-mode: false
+
+      - name: Download the unsigned release
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: unsigned-release
+          path: release
+
+      # Two runners compiled the source: what they built must agree, and be what the index pins.
+      - name: Check the catalog's hash
+        env:
+          COMPILED: ${{ needs.ci.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          built=$(sha256sum release/catalog.json | cut -d' ' -f1)
+          pinned=$(jq -er '.versions[-1].sha256' release/index.json)
+          echo "compiled $COMPILED, built $built, pinned $pinned"
+          [ -n "$COMPILED" ] && [ "$built" = "$COMPILED" ] && [ "$pinned" = "$COMPILED" ]
+
+      - name: Sign the index
+        env:
+          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SIGNING_KEY:-}" ]; then
+            echo "::error::the RELEASE_SIGNING_KEY environment has no secret named RELEASE_SIGNING_KEY"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/catalog-signing-key.pem"
+          trap 'shred -u "$key"' EXIT
+          ( umask 077 && printf '%s\n' "$SIGNING_KEY" > "$key" )
+          openssl pkeyutl -sign -rawin -inkey "$key" -in release/index.json -out release/index.json.sig
+          openssl pkeyutl -verify -rawin -pubin -inkey app-listener-catalog.pub \
+            -in release/index.json -sigfile release/index.json.sig
+
+      - name: Keep the signed release
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: signed-release
+          path: release
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: sign
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - name: Download the signed release
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: signed-release
+          path: release
+
+      - name: Publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.versions[-1].version' release/index.json)
+          # GitHub refuses release notes above 125000 characters.
+          { echo '```diff'; head -c 100000 release/changes.txt; echo; echo '```'; } > notes.md
+          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Catalog $version" --notes-file notes.md \
+            release/catalog.json release/index.json release/index.json.sig
