@@ -1,0 +1,215 @@
+# IDE configs hold auth tokens; wrapper binaries (/usr/bin/code, firefox, ...) are shell
+# scripts, so the whitelist matches the executed ELF under /opt and /usr/lib.
+- id: vscode
+  name: VS Code config
+  rel_paths: [.config/Code]
+  whitelist:
+    /usr/bin/code: ["*"]
+    /usr/local/bin/code: ["*"]
+    "%HOME%/.local/bin/code": ["*"]
+    /opt/visual-studio-code/code: ["*"]
+    /usr/share/code/code: ["*"]
+    /opt/visual-studio-code/bin/code: ["*"]
+    # Code's extension-signature verifier (checks CachedExtensionVSIXs/*.sigzip on
+    # install/update).
+    /opt/visual-studio-code/resources/app/node_modules/@vscode/vsce-sign/bin/vsce-sign: ["*"]
+    /usr/share/code/resources/app/node_modules/@vscode/vsce-sign/bin/vsce-sign: ["*"]
+  # Code aborts when its crash handler can't stat its --database (Crashpad), so the handler is scoped
+  # to that database (Electron's <userData>/Crashpad, a Chromium browser's "Crash Reports"). There
+  # alone, as its own nested resource, it can't attach to the app (a minidump of its memory), read
+  # the rest of the profile or take a report out (HELPER_CONFINED). Same for every fork and browser.
+  scoped_whitelist:
+    .config/Code/Crashpad:
+      /opt/visual-studio-code/chrome_crashpad_handler: ["*"]
+      /usr/share/code/chrome_crashpad_handler: ["*"]
+  # Extensions (and argv.json) run inside the whitelisted Code process: read-only to everything
+  # but Code, or a same-user process edits an extension and reads the config through it. A
+  # [libraries] lib_dir inherits no whitelist: Code's own ELF binaries are its writers.
+  lib_dir_rel_paths: [.vscode]
+  lib_dir_writers:
+    - /opt/visual-studio-code/code
+    - /usr/share/code/code
+    - /usr/local/bin/code
+    - "%HOME%/.local/bin/code"
+  launch_rules:
+    code: [{use: vscode}]
+
+- id: vscode-insiders
+  name: VS Code Insiders config
+  rel_paths: [.config/Code - Insiders]
+  whitelist:
+    /usr/bin/code-insiders: ["*"]
+    /usr/local/bin/code-insiders: ["*"]
+    "%HOME%/.local/bin/code-insiders": ["*"]
+    /opt/visual-studio-code/bin/code: ["*"]
+  scoped_whitelist:
+    .config/Code - Insiders/Crashpad:
+      /opt/visual-studio-code-insiders/chrome_crashpad_handler: ["*"]
+      /usr/share/code-insiders/chrome_crashpad_handler: ["*"]
+  lib_dir_rel_paths: [.vscode-insiders]
+  lib_dir_writers:
+    - /opt/visual-studio-code-insiders/code-insiders
+    - /usr/share/code-insiders/code-insiders
+    - /usr/local/bin/code-insiders
+    - "%HOME%/.local/bin/code-insiders"
+  launch_rules:
+    code-insiders: [{use: vscode}]
+
+- id: vscode-server
+  name: "VS Code server (remote development)"
+  rel_paths: [.vscode-server]
+  whitelist:
+    /usr/bin/code: ["*"]
+    /usr/local/bin/code: ["*"]
+    "%HOME%/.local/bin/code": ["*"]
+    /opt/visual-studio-code/code: ["*"]
+    /usr/share/code/code: ["*"]
+
+- id: vscodium
+  name: VSCodium config
+  rel_paths: [.config/VSCodium]
+  whitelist:
+    /usr/bin/codium: ["*"]
+    /usr/local/bin/codium: ["*"]
+  scoped_whitelist:
+    .config/VSCodium/Crashpad:
+      /opt/vscodium/chrome_crashpad_handler: ["*"]
+      /usr/share/vscodium/chrome_crashpad_handler: ["*"]
+  lib_dir_rel_paths: [.vscode-oss]
+  lib_dir_writers: [/opt/vscodium/codium, /usr/share/vscodium/codium, /usr/local/bin/codium]
+  launch_rules:
+    codium: [{use: vscode}]
+
+- id: jetbrains
+  name: JetBrains IDEs
+  rel_paths: [.config/JetBrains]
+  # IDEs since 2023.2 run as their native launcher (bin/idea, ...), which loads the bundled
+  # JBR's libjvm into its own process; globs cover /opt installs. Never the JBR's bin/java: it
+  # runs any class its caller names. Toolbox apps stay unguarded (no credentials; those live in
+  # .config/JetBrains).
+  whitelist:
+    /usr/bin/idea: ["*"]
+    /usr/bin/pycharm: ["*"]
+    /usr/bin/webstorm: ["*"]
+    /usr/bin/clion: ["*"]
+    /usr/bin/goland: ["*"]
+    /usr/bin/phpstorm: ["*"]
+    /usr/bin/rider: ["*"]
+    /usr/bin/datagrip: ["*"]
+    /usr/bin/rustrover: ["*"]
+    /usr/bin/android-studio: ["*"]
+    /opt/*/bin/fsnotifier: ["*"]
+    "%HOME%/.goland/bin/fsnotifier": ["*"]
+    "%HOME%/.goland/bin/goland": ["*"]
+    /opt/*/bin/clion: ["*"]
+    /opt/*/bin/datagrip: ["*"]
+    /opt/*/bin/dataspell: ["*"]
+    /opt/*/bin/goland: ["*"]
+    /opt/*/bin/idea: ["*"]
+    /opt/*/bin/phpstorm: ["*"]
+    /opt/*/bin/pycharm: ["*"]
+    /opt/*/bin/rider: ["*"]
+    /opt/*/bin/rubymine: ["*"]
+    /opt/*/bin/rustrover: ["*"]
+    /opt/*/bin/studio: ["*"]
+    /opt/*/bin/webstorm: ["*"]
+  # Plugins run inside the IDE: read-only to everything but the IDEs and Toolbox, which installs
+  # and updates them. So is a GoLand unpacked in ~/.goland: its launcher loads the JARs, JBR and
+  # vmoptions there (-javaagent), and its updater (the JBR's java) can't write it.
+  lib_dir_rel_paths: [.local/share/JetBrains, .goland]
+  lib_dir_writers:
+    - /opt/*/bin/idea
+    - /opt/*/bin/pycharm
+    - /opt/*/bin/webstorm
+    - /opt/*/bin/clion
+    - /opt/*/bin/goland
+    - /opt/*/bin/phpstorm
+    - /opt/*/bin/rider
+    - /opt/*/bin/datagrip
+    - /opt/*/bin/rustrover
+    - /opt/*/bin/rubymine
+    - /opt/*/bin/dataspell
+    - /opt/*/bin/studio
+    - "%HOME%/.goland/bin/goland"
+    - "%HOME%/.local/share/JetBrains/Toolbox/bin/jetbrains-toolbox"
+  # At startup the IDE runs <system dir>/plugins/action.script (StartupActionScriptManager):
+  # copy, unzip and delete, any path, as the launcher. System dirs: ~/.cache/JetBrains/<product>,
+  # Android Studio's ~/.cache/Google/AndroidStudio<version>. Anchored: plugins and the product
+  # dir are the user's to symlink.
+  anchored_names: ["%HOME%/.cache/JetBrains/action.script", "%HOME%/.cache/Google/action.script"]
+  # Starters that run the caller's code or files: see sets.yaml.
+  launch_rules:
+    idea: [{use: jetbrains}]
+    pycharm: [{use: jetbrains}]
+    webstorm: [{use: jetbrains}]
+    clion: [{use: jetbrains}]
+    goland: [{use: jetbrains}]
+    phpstorm: [{use: jetbrains}]
+    rider: [{use: jetbrains}]
+    datagrip: [{use: jetbrains}]
+    rustrover: [{use: jetbrains}]
+    rubymine: [{use: jetbrains}]
+    dataspell: [{use: jetbrains}]
+    studio: [{use: jetbrains}]
+
+# Config (~/.config/zed) and data (~/.local/share/zed, holds the auth token): one resource, two
+# watch roots.
+- id: zed
+  name: Zed editor
+  rel_paths: [.config/zed, .local/share/zed]
+  whitelist:
+    /usr/bin/zed: ["*"]
+    /usr/local/bin/zed: ["*"]
+    # The zed CLI starts the editor, a separate binary: it is what reads the token.
+    /usr/lib/zed/zed-editor: ["*"]
+    /usr/libexec/zed-editor: ["*"]
+    "%HOME%/.local/bin/zed": ["*"]
+
+- id: sublime-text
+  name: Sublime Text
+  rel_paths: [.config/sublime-text]
+  # /usr/bin/subl is a wrapper; the real binary is under /opt.
+  whitelist:
+    /usr/bin/subl: ["*"]
+    /usr/bin/sublime-text: ["*"]
+    /usr/bin/sublime_text: ["*"]
+    /opt/sublime_text/sublime_text: ["*"]
+  # --command runs an editor command: open_file, select_all and copy put a file on the clipboard.
+  # A running instance takes it from a second launch, which no rule stops (docs/limitations.md).
+  launch_rules:
+    sublime_text:
+      - {words: ["--command"], either_dash: true}
+
+# Insomnia loads plugins, and Discord its modules, from their user data dir (XDG_CONFIG_HOME).
+- id: insomnia
+  name: Insomnia API client
+  rel_paths: [.config/Insomnia]
+  whitelist:
+    /usr/bin/insomnia: ["*"]
+    /opt/insomnia/insomnia: ["*"]
+    /opt/Insomnia/insomnia: ["*"]
+  launch_rules:
+    insomnia: [{use: home-relocation}]
+
+- id: postman
+  name: Postman API client
+  rel_paths: [.config/Postman]
+  whitelist:
+    /usr/bin/postman: ["*"]
+    /opt/postman/postman: ["*"]
+
+# No DBeaver entry: `-translate-sql-script <dialect>,<file>` prints the file, its picocli reads
+# argv from @argfiles no rule sees, and its OSGi configuration area sits in unguarded ~/.eclipse.
+# No ~/.android entry: `adb push` sends adbkey to a device its caller connected (docs/limitations.md).
+
+# The adb server has no authentication: whoever reaches it drives every connected device (shell,
+# pull). adb is both server and client; Android Studio's launcher (its JVM) talks to it directly.
+- id: adb-server
+  name: adb server
+  ports: [5037]
+  whitelist:
+    /usr/bin/adb: [MKNOD, CONNECT]
+    /opt/android-sdk/platform-tools/adb: [MKNOD, CONNECT]
+    "%HOME%/Android/Sdk/platform-tools/adb": [MKNOD, CONNECT]
+    /opt/android-studio/bin/studio: [CONNECT]
+    "%HOME%/android-studio/bin/studio": [CONNECT]

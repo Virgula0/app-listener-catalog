@@ -1,0 +1,77 @@
+# Wallets surface only once installed.
+
+# No Bitcoin or Litecoin Core: bitcoind run under another HOME serves the real walletdir over its
+# caller's RPC, and prints a cookie its config includes (docs/limitations.md).
+- id: monero
+  name: Monero
+  rel_paths: [.bitmonero/wallets]
+  whitelist:
+    /usr/bin/monero-wallet-gui: ["*"]
+    /usr/bin/monero-wallet-cli: ["*"]
+    /usr/bin/monerod: ["*"]
+
+# A Python app: its lines never match (see Google Cloud SDK).
+- id: electrum
+  name: Electrum
+  rel_paths: [.electrum]
+  whitelist:
+    /usr/bin/electrum: ["*"]
+    /usr/local/bin/electrum: ["*"]
+
+- id: sparrow
+  name: Sparrow
+  rel_paths: [.sparrow]
+  whitelist:
+    /usr/bin/sparrow: ["*"]
+
+# A .NET app: the host and runtime load its caller's managed code (JIT-compiled from anonymous
+# memory, which the trust guard never judges) from these variables: see sets.yaml.
+- id: wasabi
+  name: Wasabi Wallet
+  rel_paths: [.walletwasabi]
+  whitelist:
+    /usr/bin/wassabee: ["*"]
+  launch_rules:
+    wassabee: [{use: dotnet}]
+
+- id: ledger-live
+  name: Ledger Live
+  rel_paths: [.config/Ledger Live]
+  whitelist:
+    /usr/bin/ledger-live: ["*"]
+    /opt/Ledger Live/ledger-live: ["*"]
+
+- id: trezor-suite
+  name: Trezor Suite
+  rel_paths: [.config/@trezor]
+  whitelist:
+    /usr/bin/trezor-suite: ["*"]
+    /opt/Trezor Suite/trezor-suite: ["*"]
+
+- id: exodus
+  name: Exodus
+  rel_paths: [.config/Exodus]
+  whitelist:
+    /usr/bin/exodus: ["*"]
+    /opt/Exodus/exodus: ["*"]
+
+# No Solana CLI: solana spends with the plaintext id.json for whoever runs it, in more commands
+# (transfer, withdraws, authority changes, program) than a binary's 16 argument rules can name.
+- id: geth
+  name: "Ethereum (geth)"
+  rel_paths: [.ethereum/keystore]
+  whitelist:
+    /usr/bin/geth: ["*"]
+
+# No LND or Core Lightning: lnd and lightningd started by anyone run on the real datadir for
+# their caller, the macaroons and hsm_secret included (docs/limitations.md).
+# No ~/.foundry entry: forge script and chisel run their caller's Solidity, whose vm.readFile
+# reads any file a foundry.toml of the caller's (fs_permissions) allows, the keystores included.
+- id: kde-wallet
+  name: KDE Wallet
+  rel_paths: [.local/share/kwalletd]
+  whitelist:
+    /usr/bin/kwalletd5: ["*"]
+    /usr/bin/kwalletd6: ["*"]
+    /usr/bin/kwalletmanager5: ["*"]
+    /usr/bin/kwalletmanager6: ["*"]

@@ -1,0 +1,30 @@
+# NordVpn does not save the data anymore in ~/.config/nordvpn
+- id: nordvpn
+  name: NordVPN
+  abs_paths: [/var/lib/nordvpn/data]
+  whitelist:
+    /usr/sbin/nordvpnd: ["*"]
+  services: nordvpn
+
+- id: mullvad
+  name: Mullvad VPN config
+  rel_paths: [.config/mullvad]
+  whitelist:
+    /usr/bin/mullvad: ["*"]
+
+# A Python app: its lines never match (see Google Cloud SDK).
+- id: protonvpn
+  name: ProtonVPN config
+  rel_paths: [.config/protonvpn]
+  whitelist:
+    /usr/bin/protonvpn: ["*"]
+    /usr/bin/protonvpn-cli: ["*"]
+
+# No ~/.config/openvpn entry: openvpn's auth-user-pass sends a file's first two lines to the
+# server its caller names (docs/limitations.md).
+- id: wireguard-user
+  name: "WireGuard config (per-user)"
+  rel_paths: [.config/wireguard]
+  # wg-quick is a bash script (never matches); wg reads the config.
+  whitelist:
+    /usr/bin/wg: ["*"]

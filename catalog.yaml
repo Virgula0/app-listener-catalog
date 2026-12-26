@@ -1,0 +1,16 @@
+# MAJOR is the format number (an app refuses one it doesn't know), so it changes only with the format.
+version: 1.0.0
+
+# In order: the installer offers entries in this order.
+files:
+  - remote-access
+  - keyring-items
+  - ai-agents
+  - editors
+  - dev-tools
+  - secrets
+  - wallets
+  - vpn
+  - browsers-messaging
+  - gaming
+  - system

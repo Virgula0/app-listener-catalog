@@ -1,0 +1,65 @@
+# Secret Service items, judged by the daemon's gate in front of gnome-keyring ([secret_service]).
+# gh (go-keyring) stores its token as service=gh:<host>, in clear text over the bus.
+- id: gh-keyring
+  name: "GitHub CLI token (keyring)"
+  secret: gh
+  secret_matches: ["service=gh:*"]
+  whitelist:
+    /usr/bin/gh: ["*"]
+    /usr/local/bin/gh: ["*"]
+    "%HOME%/.local/bin/gh": ["*"]
+    /home/linuxbrew/.linuxbrew/bin/gh: ["*"]
+
+# Codex's keyring mode (keyring crate): "Codex Auth" and "Codex MCP Credentials". The crate also
+# caches the token in the session's kernel keyring, which no scope covers.
+- id: codex-keyring
+  name: "OpenAI Codex token (keyring)"
+  secret: codex
+  secret_matches: ["service=Codex*"]
+  whitelist_use: [codex]
+
+# agy (go-keyring) looks up service=gemini username=antigravity; the hub's language_server shares
+# its auth code. Without a session bus, or in a container, both fall back to a file in ~/.gemini.
+- id: antigravity-keyring
+  name: "Antigravity token (keyring)"
+  secret: antigravity
+  secret_matches: ["service=gemini username=antigravity"]
+  whitelist:
+    /usr/bin/agy: ["*"]
+    /usr/local/bin/agy: ["*"]
+    "%HOME%/.local/bin/agy": ["*"]
+    /opt/Antigravity/antigravity-app: ["*"]
+    /opt/Antigravity/resources/bin/language_server: ["*"]
+
+# With a keyring the launcher keeps its session here instead of auth/ (items credentials@
+# com.epicgames.eglv2.prod and v1@com.epicgames.eglv2.dpop, its request-signing key).
+- id: epic-games-keyring
+  name: "Epic Games Launcher token (keyring)"
+  secret: epic-games-launcher
+  secret_matches: ["service=com.epicgames.eglv2.*"]
+  whitelist_use: [epic-games]
+
+- id: git-libsecret
+  name: "git credentials (libsecret)"
+  secret: git-credential-libsecret
+  secret_matches: ["xdg:schema=org.git.Password"]
+  whitelist:
+    /usr/lib/git-core/git-credential-libsecret: ["*"]
+    /usr/libexec/git-core/git-credential-libsecret: ["*"]
+    /usr/share/doc/git/contrib/credential/libsecret/git-credential-libsecret: ["*"]
+
+# The key that encrypts a Chromium profile's cookies and passwords (os_crypt).
+- id: chrome-safe-storage
+  name: Google Chrome Safe Storage
+  secret: chrome-safe-storage
+  secret_matches: ["xdg:schema=chrome_libsecret_os_crypt_password* application=chrome"]
+  whitelist:
+    /opt/google/chrome/chrome: ["*"]
+
+- id: chromium-safe-storage
+  name: Chromium Safe Storage
+  secret: chromium-safe-storage
+  secret_matches: ["xdg:schema=chrome_libsecret_os_crypt_password* application=chromium"]
+  whitelist:
+    /usr/lib/chromium/chromium: ["*"]
+    /usr/lib/chromium/chrome: ["*"]

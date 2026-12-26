@@ -1,0 +1,219 @@
+# opencode 2 keeps provider credentials in .local/share/opencode/opencode.db. Its snapshots there
+# run git, which is never whitelisted (it would print the db): snapshots fail while guarded.
+- id: opencode
+  name: opencode
+  rel_paths: [.config/opencode, .local/share/opencode]
+  whitelist:
+    /usr/local/bin/opencode: ["*"]
+    /usr/bin/opencode: ["*"]
+    "%HOME%/.local/bin/opencode": ["*"]
+  bun_launchers: [opencode]
+  # A config of the caller's choosing (plugins, provider base URLs); a key it sends elsewhere.
+  # debug reads files (file read, rg search) and prints the config, db runs SQL (VACUUM INTO
+  # copies the database), export prints sessions. serve, web, acp and --port start a server
+  # whose /file/content serves any file, unauthenticated, on 4096 or, that taken, a random port.
+  # yargs matches commands and flags exactly, and the TUI and run open no port without --port.
+  launch_rules:
+    opencode:
+      - {env: OPENCODE_CONFIG}
+      - {env: OPENCODE_CONFIG_DIR}
+      - {env: OPENCODE_CONFIG_CONTENT}
+      - {words: [debug]}
+      - {words: [db]}
+      - {words: [export]}
+      - {words: [serve]}
+      - {words: [web]}
+      - {words: [acp]}
+      - {words: ["--port"]}
+      - {words: ["--hostname"]}
+      - {words: ["--mdns"]}
+      - {words: ["--cors"]}
+
+# `opencode serve` (default port) drives the agent with the user's provider credentials and
+# has no authentication. The TUI's own server takes a random port, which no section can name.
+- id: opencode-server
+  name: opencode server
+  ports: [4096]
+  whitelist:
+    /usr/local/bin/opencode: [MKNOD, CONNECT]
+    /usr/bin/opencode: [MKNOD, CONNECT]
+    "%HOME%/.local/bin/opencode": [MKNOD, CONNECT]
+
+- id: code-cli
+  name: "code CLI (GitHub)"
+  rel_paths: [.config/code-cli]
+  whitelist:
+    /usr/bin/code-cli: ["*"]
+    /usr/local/bin/code-cli: ["*"]
+    "%HOME%/.local/bin/code-cli": ["*"]
+
+# One resource, two locations (~/.claude and ~/.config/claude): same whitelist, each its own
+# watch root.
+- id: claude-code
+  name: Claude Code
+  rel_paths: [.claude, .config/claude]
+  whitelist:
+    /usr/local/bin/claude: ["*"]
+    /usr/bin/claude: ["*"]
+    "%HOME%/.local/bin/claude": ["*"]
+  launch_rules:
+    claude: [{use: claude}]
+
+- id: codeium
+  name: Codeium
+  rel_paths: [.codeium]
+  whitelist:
+    /usr/local/bin/codeium: ["*"]
+    /usr/bin/codeium: ["*"]
+    "%HOME%/.local/bin/codeium": ["*"]
+
+# ~/.gemini is shared: Gemini CLI, the Antigravity CLI (agy), the Antigravity 2.0 hub's
+# language_server and the Antigravity IDE all read and write it, so one fscrypt root carries one
+# whitelist and each may read the others' tokens. Watches only the secrets and the config the
+# agents execute (MCP servers, hooks, plugins). Gemini CLI is a node script: its lines never match.
+- id: gemini
+  name: Gemini CLI and Antigravity
+  rel_paths: [.gemini]
+  watch_rel_paths:
+    - .gemini/oauth_creds.json
+    - .gemini/google_accounts.json
+    - .gemini/.env
+    - .gemini/mcp-oauth-tokens.json
+    - .gemini/mcp-oauth-tokens-v2.json
+    - .gemini/settings.json
+    - .gemini/antigravity-cli
+    - .gemini/antigravity
+    - .gemini/config
+  whitelist:
+    /usr/local/bin/gemini: ["*"]
+    /usr/bin/gemini: ["*"]
+    "%HOME%/.local/bin/gemini": ["*"]
+    /usr/bin/agy: ["*"]
+    /usr/local/bin/agy: ["*"]
+    "%HOME%/.local/bin/agy": ["*"]
+    /opt/Antigravity/antigravity-app: ["*"]
+    /opt/Antigravity/resources/bin/language_server: ["*"]
+    /opt/antigravity-ide/antigravity-ide: ["*"]
+
+# Antigravity 2.0 (Electron hub) keeps its profile in ~/.config/Antigravity, the IDE 1.x deb its
+# own there too; agy and the hub's language_server keep plugin secrets in ~/.config/antigravity.
+- id: antigravity
+  name: Antigravity
+  rel_paths: [.config/Antigravity, .config/antigravity]
+  whitelist:
+    /opt/Antigravity/antigravity-app: ["*"]
+    /opt/Antigravity/resources/bin/language_server: ["*"]
+    /usr/share/antigravity/antigravity: ["*"]
+    /usr/bin/agy: ["*"]
+    /usr/local/bin/agy: ["*"]
+    "%HOME%/.local/bin/agy": ["*"]
+  scoped_whitelist:
+    .config/Antigravity/Crashpad:
+      /opt/Antigravity/chrome_crashpad_handler: ["*"]
+      /usr/share/antigravity/chrome_crashpad_handler: ["*"]
+    .config/antigravity/Crashpad:
+      /opt/Antigravity/chrome_crashpad_handler: ["*"]
+      /usr/share/antigravity/chrome_crashpad_handler: ["*"]
+  # The 1.x deb's extensions (product.json dataFolderName) run inside the app: see VS Code config.
+  lib_dir_rel_paths: [.antigravity]
+  lib_dir_writers: [/usr/share/antigravity/antigravity]
+  launch_rules:
+    antigravity: [{use: vscode}]
+
+# The IDE keeps its Google OAuth token in plain text in User/globalStorage/state.vscdb.
+- id: antigravity-ide
+  name: Antigravity IDE
+  rel_paths: [.config/Antigravity IDE]
+  whitelist:
+    /opt/antigravity-ide/antigravity-ide: ["*"]
+  scoped_whitelist:
+    .config/Antigravity IDE/Crashpad:
+      /opt/antigravity-ide/chrome_crashpad_handler: ["*"]
+  lib_dir_rel_paths: [.antigravity-ide]
+  lib_dir_writers: [/opt/antigravity-ide/antigravity-ide]
+  launch_rules:
+    antigravity-ide: [{use: vscode}]
+
+# The standalone installer keeps the binary in ~/.codex/packages and rewrites it on update, so
+# only the secrets are watched. config.toml too: it sets the base URL Codex sends its token to.
+- id: codex
+  name: OpenAI Codex CLI
+  rel_paths: [.codex]
+  watch_rel_paths:
+    - .codex/auth.json
+    - .codex/.credentials.json
+    - .codex/config.toml
+    - .codex/.env
+    - .codex/history.jsonl
+    - .codex/sessions
+    - .codex/archived_sessions
+  # Codex takes its base URL (OPENAI_BASE_URL past the env rule) from config.toml and the .env
+  # beside it: seeded, so a caller can't create either outside the watch.
+  seed_watch_paths:
+    .codex/config.toml: "\n"
+    .codex/.env: "\n"
+  whitelist_use: [codex]
+  launch_rules:
+    codex: [{use: codex}]
+
+# pi's installer and npm install a node script (its own install lives in ~/.pi/agent/install), so
+# only the release tarball's Bun binary matches; otherwise pi is denied like gcloud. pi runs, in its
+# own process, every extension in extensions/, the packages in npm/ and git/, and a trusted
+# project's .pi/extensions (trust.json): all guarded, the first and the last seeded, as are
+# models.json and settings.json (provider base URLs, packages to load).
+- id: pi
+  name: pi coding agent
+  rel_paths: [.pi/agent]
+  watch_rel_paths:
+    - .pi/agent/auth.json
+    - .pi/agent/models.json
+    - .pi/agent/settings.json
+    - .pi/agent/sessions
+    - .pi/agent/mcp.json
+    - .pi/agent/extensions
+    - .pi/agent/npm
+    - .pi/agent/git
+    - .pi/agent/trust.json
+  seed_watch_paths:
+    .pi/agent/extensions: ""
+    .pi/agent/trust.json: "{}\n"
+    .pi/agent/models.json: "{\"providers\": {}}\n"
+    .pi/agent/settings.json: "{}\n"
+  whitelist:
+    "%HOME%/.local/bin/pi": ["*"]
+    /usr/local/bin/pi: ["*"]
+    /opt/pi/pi: ["*"]
+  # pi runs an extension -e names in its own process; PI_CODING_AGENT_DIR points it at an agent
+  # dir whose extensions/ the caller wrote.
+  launch_rules:
+    pi:
+      - {words: ["-e"]}
+      - {words: ["--extension"]}
+      - {env: PI_CODING_AGENT_DIR}
+
+- id: cursor
+  name: Cursor
+  rel_paths: [.cursor]
+  whitelist:
+    /usr/bin/cursor: ["*"]
+    /usr/local/bin/cursor: ["*"]
+    "%HOME%/.local/bin/cursor": ["*"]
+  launch_rules:
+    cursor: [{use: vscode}]
+
+# Copilot CLI keeps its token in the keyring, in config.json only when you choose plaintext.
+# The VS Code extension writes ide/ lock files here for /ide; whitelist code for that.
+- id: copilot-cli
+  name: GitHub Copilot CLI
+  rel_paths: [.copilot]
+  whitelist:
+    /usr/bin/copilot: ["*"]
+    /usr/local/bin/copilot: ["*"]
+    "%HOME%/.local/bin/copilot": ["*"]
+
+- id: copilot
+  name: GitHub Copilot
+  rel_paths: [.config/github-copilot]
+  whitelist:
+    /usr/local/bin/copilot: ["*"]
+    "%HOME%/.local/bin/copilot": ["*"]

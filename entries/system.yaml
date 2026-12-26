@@ -1,0 +1,5 @@
+- id: wireguard-system
+  name: WireGuard system config
+  abs_paths: [/etc/wireguard]
+  whitelist:
+    /usr/bin/nmcli: ["*"]
