@@ -1,0 +1,160 @@
+- id: ssh
+  name: SSH client configuration and keys
+  rel_paths: [.ssh]
+  # ssh needs WRITE (known_hosts rotation), MKNOD + CONNECT (binding / reaching a ControlMaster
+  # socket here); sshd and its helpers (sshd-auth/-session) only READ authorized_keys, as root
+  # (a launch rule: run by a user, `sshd -t -f <key>` prints it);
+  # keysign/pkcs11/cleanup helpers are inert. Not scp, sftp or sftp-server: they copy or serve
+  # whatever file their caller names (their ssh child reads the keys); nor git, which reads keys.
+  whitelist:
+    /usr/bin/ssh: [READ, WRITE, DELETE, RENAME, HARDLINK, MKNOD, CONNECT]
+    /usr/bin/ssh-add: ["*"]
+    /usr/bin/ssh-agent: ["*"]
+    /usr/bin/ssh-keygen: ["*"]
+    /usr/bin/sshd: [READ]
+    /usr/sbin/sshd: [READ]
+    /usr/lib/openssh/sshd-auth: [READ]
+    /usr/lib/ssh/sshd-auth: [READ]
+    /usr/lib/openssh/sshd-session: [READ]
+    /usr/lib/ssh/sshd-session: [READ]
+    /usr/lib/openssh/ssh-sk-helper: [READ]
+    /usr/lib/ssh/ssh-sk-helper: [READ]
+    /usr/lib/openssh/ssh-keysign: ["*"]
+    /usr/lib/ssh/ssh-keysign: ["*"]
+    /usr/lib/openssh/ssh-pkcs11-helper: ["*"]
+    /usr/lib/ssh/ssh-pkcs11-helper: ["*"]
+    /usr/lib/openssh/ssh-session-cleanup: ["*"]
+  # ssh prints every line of a config it can't parse (a key it Includes too): only ssh reads the
+  # config and what it Includes, and nothing writes them (the app's ssh-config hook).
+  config_inputs: ssh-config
+  config_readers:
+    ssh: [READ]
+  launch_rules:
+    # -F: a config file of the caller's choosing, whose every line a parse error prints (a key).
+    # UserKnownHostsFile: with UpdateHostKeys, ssh copies every line of that file (a link to a
+    # key) to a temp file beside the name, then renames it over the link. IdentityAgent: with
+    # AddKeysToAgent, ssh hands each key it loads to that agent. So with SSH_AUTH_SOCK naming
+    # no guarded agent socket (the daemon's allowedEnv) its dial there must reach one (Dial).
+    # -E appends ssh's log, its argv[0] first on a line, to the file it names: an Include there.
+    # HOME: ssh globs a relative or ~/ Include of the user's config against it, not the passwd
+    # home the ssh-config hook guards (only a login user's own passes, homeEnv).
+    ssh:
+      - {short: {deny: EF, args: BbcDEeFIiJLlmOoPpQRSWw, line: o}}
+      - {keyword: UserKnownHostsFile}
+      - {keyword: IdentityAgent}
+      - {env: SSH_AUTH_SOCK, dial: true}
+      - {env: HOME}
+    # -R/-H rewrite the known_hosts file -f names, copying every line (a key's too) to a temp file
+    # beside that name: a link outside the tree lands the copy there. Without -f it's ~/.ssh's own.
+    # -c/-p save the key to its name after a prompt (from stdin without -f): a link swapped
+    # meanwhile gets it. Being With letters too, they match alone. `g` is a flag (getopt's first).
+    ssh-keygen:
+      - {short: {deny: HRcp, args: CDEFIMNOPRVYZabfmnrstwz, with: cfp}}
+    sshd: [{use: root-only}]
+    sshd-session: [{use: root-only}]
+    sshd-auth: [{use: root-only}]
+
+- id: gnupg
+  name: GNU Privacy Guard keyring
+  rel_paths: [.gnupg]
+  agent_socket: S.gpg-agent.ssh
+  # Without /run/user, gpg-agent's sockets (S.gpg-agent.ssh too) live here: ssh may connect.
+  # gpg-connect-agent sends any file it reads to the socket its caller names (`-S <sock>
+  # /definqfile`); gpgconf --change-options sets encrypt-to: neither reads or writes here.
+  whitelist:
+    /usr/bin/gpg: ["*"]
+    /usr/bin/gpg-agent: ["*"]
+    /usr/bin/gpgconf: [READ, STAT, CONNECT]
+    /usr/bin/gpg-connect-agent: [CONNECT, STAT]
+    /usr/bin/ssh: [CONNECT]
+    /usr/bin/ssh-add: [CONNECT]
+  # Only gpg-agent touches the secret keys; gpg wraps any file it reads (--enarmor, -e -r), so
+  # it only writes the revocation certificate it makes at key generation.
+  narrowed:
+    private-keys-v1.d:
+      gpg-agent: ["*"]
+    openpgp-revocs.d:
+      gpg: [MKNOD, WRITE, STAT]
+  # gpg takes any unambiguous abbreviation of a long option: each rule names every spelling from
+  # the shortest only these options start.
+  launch_rules:
+    gpg:
+      - {words: ["--export-se[cret-keys]"]}
+      - {words: ["--export-se[cret-subkeys]"]}
+      - {words: ["--export-se[cret-ssh-key]"]}
+      - {words: ["--enar[mor]"]}
+      - {words: ["--enar[mour]"]}
+      - {words: ["--sto[re]"]}
+
+# Agent sockets in /run/user/<uid>: without a guard there, any of the user's programs can ask
+# the agent to sign or decrypt. Nothing may DELETE that could remove the root (a crafted user
+# unit's RuntimeDirectory= has systemd rm -rf it, gpgconf --remove-socketdir rmdirs it); the
+# daemon's sentinel keeps an rm -d from emptying it.
+- id: gnupg-sockets
+  name: GnuPG agent sockets
+  runtime_dir: gnupg
+  runtime_if: .gnupg
+  agent_socket: S.gpg-agent.ssh
+  # The agents bind and remove their own sockets; systemd's user manager binds the socket
+  # units'. A non-default GNUPGHOME gets a d.<hash> subdir (MKDIR).
+  whitelist:
+    /usr/lib/systemd/systemd: [MKNOD, STAT]
+    /usr/bin/gpg-agent: [MKNOD, DELETE, MKDIR, CONNECT, STAT]
+    /usr/bin/dirmngr: [MKNOD, DELETE, CONNECT, STAT]
+    /usr/lib/gnupg/keyboxd: [MKNOD, DELETE, CONNECT, STAT]
+    /usr/libexec/keyboxd: [MKNOD, DELETE, CONNECT, STAT]
+    /usr/lib/gnupg/scdaemon: [MKNOD, DELETE, CONNECT, STAT]
+    /usr/libexec/scdaemon: [MKNOD, DELETE, CONNECT, STAT]
+    /usr/bin/gpgconf: [MKDIR, CONNECT, STAT]
+    /usr/bin/gpg: [MKDIR, CONNECT, STAT]
+    /usr/bin/gpgsm: [CONNECT, STAT]
+    /usr/bin/gpg-connect-agent: [CONNECT, STAT]
+    /usr/bin/ssh: [CONNECT, STAT]
+    /usr/bin/ssh-add: [CONNECT, STAT]
+
+- id: ssh-agent-socket
+  name: SSH agent socket
+  runtime_dir: ssh-agent
+  runtime_if: .ssh
+  agent_socket: socket
+  # The installer's ssh-agent unit binds socket here; rm clears one a killed agent left.
+  whitelist:
+    /usr/bin/ssh-agent: [MKNOD, DELETE, STAT]
+    /usr/bin/rm: [DELETE, STAT]
+    /usr/bin/ssh: [CONNECT, STAT]
+    /usr/bin/ssh-add: [CONNECT, STAT]
+    /usr/bin/ssh-keygen: [CONNECT, STAT]
+
+# gcr 4's ssh agent: gcr-ssh-agent.socket binds ssh, which proxies to the ssh-agent it runs on .ssh.
+- id: gcr-ssh-agent-socket
+  name: GCR SSH agent socket
+  runtime_dir: gcr
+  runtime_if: .ssh
+  runtime_servers: [/usr/lib/gcr-ssh-agent, /usr/libexec/gcr-ssh-agent]
+  agent_socket: ssh
+  whitelist:
+    /usr/lib/systemd/systemd: [MKNOD, STAT]
+    /usr/lib/gcr-ssh-agent: [MKNOD, DELETE, CONNECT, STAT]
+    /usr/libexec/gcr-ssh-agent: [MKNOD, DELETE, CONNECT, STAT]
+    /usr/bin/ssh-agent: [MKNOD, DELETE, STAT]
+    /usr/bin/ssh: [CONNECT, STAT]
+    /usr/bin/ssh-add: [CONNECT, STAT]
+    /usr/bin/ssh-keygen: [CONNECT, STAT]
+
+# gnome-keyring's control and pkcs11 sockets: pkcs11 hands any client every stored secret
+# (pkcs11-tool --read-object), past the Secret Service gate. The user manager binds the socket
+# unit's control socket; login programs' pam_gnome_keyring unlocks the keyring through it.
+- id: gnome-keyring-sockets
+  name: GNOME Keyring sockets
+  runtime_dir: keyring
+  runtime_if: .local/share/keyrings
+  whitelist:
+    /usr/bin/gnome-keyring-daemon: [MKNOD, DELETE, ATTR, CONNECT, STAT]
+    /usr/lib/systemd/systemd: [MKNOD, ATTR, STAT]
+    /usr/bin/login: [CONNECT, STAT]
+    /usr/lib/gdm-session-worker: [CONNECT, STAT]
+    /usr/libexec/gdm-session-worker: [CONNECT, STAT]
+    /usr/lib/sddm/sddm-helper: [CONNECT, STAT]
+    /usr/lib/x86_64-linux-gnu/sddm/sddm-helper: [CONNECT, STAT]
+    /usr/sbin/lightdm: [CONNECT, STAT]
+    /usr/bin/lightdm: [CONNECT, STAT]

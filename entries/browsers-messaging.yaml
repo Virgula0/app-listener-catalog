@@ -1,0 +1,150 @@
+# Browser binaries are shell wrappers, so the whitelist matches the executed ELF under /usr/lib
+# and /opt. No crash reporter: the app refuses one.
+- id: firefox
+  name: Firefox profile
+  rel_paths: [.mozilla/firefox, .config/mozilla/firefox]
+  whitelist:
+    /usr/bin/firefox: ["*"]
+    /usr/lib/firefox/firefox: ["*"]
+    # Mozilla's own builds (tarball, packages.mozilla.org): firefox is a launcher that execs this.
+    /usr/lib/firefox/firefox-bin: ["*"]
+  # Firefox isn't a detected Chromium runtime. Headless renders any file:// it reads into the
+  # caller's output (--screenshot, an iframe of the profile); the remote protocols, the debugger
+  # server and Marionette drive the browser (cookies, file:// navigation); MOZ_LOG=nsHttp logs
+  # cookie headers and SSLKEYLOGFILE the TLS keys. -xpcshell, -app and XUL_APP_FILE run chrome
+  # JS of the caller's. Not -greomni/-appomni: Firefox starts every child with them, and only a
+  # child reads them. Each switch takes one or two dashes; see sets.yaml.
+  launch_rules:
+    firefox: [{use: firefox}]
+    firefox-bin: [{use: firefox}]
+
+- id: chrome
+  name: Google Chrome profile
+  rel_paths: [.config/google-chrome]
+  whitelist:
+    /usr/bin/google-chrome: ["*"]
+    /usr/bin/google-chrome-stable: ["*"]
+    /opt/google/chrome/chrome: ["*"]
+    /usr/lib/chromium/chrome: ["*"]
+  scoped_whitelist:
+    .config/google-chrome/Crash Reports:
+      /opt/google/chrome/chrome_crashpad_handler: ["*"]
+  launch_rules:
+    chrome: [{use: chromium-profile}]
+
+- id: chromium
+  name: Chromium profile
+  rel_paths: [.config/chromium]
+  whitelist:
+    /usr/bin/chromium: ["*"]
+    /usr/bin/chromium-browser: ["*"]
+    /usr/lib/chromium/chrome: ["*"]
+    /usr/lib/chromium/chromium: ["*"]
+  scoped_whitelist:
+    .config/chromium/Crash Reports:
+      /usr/lib/chromium/chrome_crashpad_handler: ["*"]
+  launch_rules:
+    chromium: [{use: chromium-profile}]
+    chrome: [{use: chromium-profile}]
+
+- id: brave
+  name: Brave profile
+  rel_paths: [.config/BraveSoftware]
+  whitelist:
+    /usr/bin/brave-browser: ["*"]
+    /usr/bin/brave: ["*"]
+    /opt/brave/brave: ["*"]
+    /opt/brave-bin/brave: ["*"]
+    /opt/brave.com/brave/brave: ["*"]
+  scoped_whitelist:
+    .config/BraveSoftware/Brave-Browser/Crash Reports:
+      /opt/brave-bin/chrome_crashpad_handler: ["*"]
+      /opt/brave.com/brave/chrome_crashpad_handler: ["*"]
+      /opt/brave/chrome_crashpad_handler: ["*"]
+  launch_rules:
+    brave: [{use: chromium-profile}]
+
+- id: discord
+  name: Discord
+  rel_paths: [.config/discord]
+  # watch_rel_paths encrypts/decrypts the whole ~/.config/discord with fscrypt but only watches
+  # and guards the listed subpaths (other accesses are ignored, and the guarded set is
+  # faster). Bonus: on shutdown the entire directory is re-encrypted, not just the watched
+  # groups. Not feasible for Steam (too big, may contain games).
+  watch_rel_paths:
+    - .config/discord/Local Storage
+    - .config/discord/Session Storage
+    - .config/discord/IndexedDB
+    - .config/discord/WebStorage
+    - .config/discord/Service Worker
+    - .config/discord/Cookies
+    - .config/discord/Local State
+    - .config/discord/Crashpad
+    - .config/discord/blob_storage
+    - .config/discord/sentry
+  whitelist:
+    "%HOME%/.config/discord/*/Discord": ["*"]
+    # Versioned app dir; the wildcard covers every release.
+    "%HOME%/.config/discord/*/chrome-sandbox": ["*"]
+  # Discord aborts (SIGTRAP) when its crash handler can't open its --database. Crashpad only:
+  # on the other trees --attachment would copy Cookies or Local Storage into a report.
+  scoped_whitelist:
+    .config/discord/Crashpad:
+      "%HOME%/.config/discord/*/chrome_crashpad_handler": ["*"]
+  # The versioned app dirs hold code the whitelisted Discord runs (resources/app.asar, modules/,
+  # V8 snapshots): read-only to everything but Discord, and only Discord may create one (the
+  # app-* name is reserved). Inside the vault, so deferred until it is unlocked.
+  lib_dir_rel_paths: [.config/discord/app-*]
+  # Writers: Discord itself (its updater runs in-process), and the root-owned bootstrap
+  # /usr/bin/discord runs when the host is missing (it creates the first app-* dir and
+  # installer.db): a writer only, never a reader of the secrets.
+  lib_dir_writers:
+    - "%HOME%/.config/discord/*/Discord"
+    - /usr/share/discord/updater_bootstrap
+    - /opt/discord/updater_bootstrap
+  launch_rules:
+    Discord: [{use: home-relocation}]
+    chrome_crashpad_handler: [{use: crashpad-handler}]
+  # The updater's inputs (settings.json names the update endpoint, installer.db what is
+  # installed): steering them makes the real updater install chosen code with genuine
+  # provenance. Readable, but only Discord's binaries may write them.
+  reserved_names: ["%HOME%/.config/discord/settings.json", "%HOME%/.config/discord/installer.db"]
+  # Self-updated native modules (discord_voice.node, ...) and bundled libs (libffmpeg.so).
+  reserved_libs:
+    - "%HOME%/.config/discord/*.so"
+    - "%HOME%/.config/discord/lib*"
+    - "%HOME%/.config/discord/*.node"
+
+- id: discord-canary
+  name: Discord Canary
+  rel_paths: [.config/discord-canary]
+  whitelist:
+    /usr/bin/discord-canary: ["*"]
+  launch_rules:
+    discord-canary: [{use: home-relocation}]
+
+- id: telegram
+  name: Telegram
+  rel_paths: [.local/share/TelegramDesktop]
+  whitelist:
+    /usr/bin/telegram-desktop: ["*"]
+    /usr/bin/Telegram: ["*"]
+
+- id: signal
+  name: Signal
+  rel_paths: [.config/Signal]
+  whitelist:
+    /usr/bin/signal-desktop: ["*"]
+
+- id: signal-beta
+  name: Signal Beta
+  rel_paths: [.config/Signal Beta]
+  whitelist:
+    /usr/bin/signal-desktop-beta: ["*"]
+    /opt/Signal Beta/signal-desktop-beta: ["*"]
+
+- id: element
+  name: Element
+  rel_paths: [.config/Element]
+  whitelist:
+    /usr/bin/element-desktop: ["*"]

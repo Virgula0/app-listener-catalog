@@ -1,0 +1,172 @@
+# Lists several entries share. The compiler expands them, so the released JSON holds none.
+
+# `whitelist_use: [<name>]` in an entry.
+whitelists:
+  # Codex's native binaries: the standalone install, distro and Homebrew packages, and the binary
+  # npm's node launcher runs.
+  codex:
+    "%HOME%/.local/bin/codex": ["*"]
+    "%HOME%/.codex/packages/standalone/current/bin/codex": ["*"]
+    "%HOME%/.codex/packages/standalone/current/codex": ["*"]
+    /usr/bin/codex: ["*"]
+    /usr/local/bin/codex: ["*"]
+    /home/linuxbrew/.linuxbrew/bin/codex: ["*"]
+    /usr/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-*/vendor/*/bin/codex: ["*"]
+    /usr/local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-*/vendor/*/bin/codex: ["*"]
+    /usr/lib/node_modules/@openai/codex/vendor/*/bin/codex: ["*"]
+    /usr/local/lib/node_modules/@openai/codex/vendor/*/bin/codex: ["*"]
+
+  # The .deb's launcher and the AUR package's (whose /usr/bin name is a script). Never an AppImage's:
+  # it runs from the user's own FUSE mount, where any dev:ino can be faked.
+  epic-games:
+    /usr/bin/EpicGamesLauncher: ["*"]
+    /usr/lib/epic-games-launcher/bin/EpicGamesLauncher: ["*"]
+
+# `- {use: <name>}` in a binary's launch rules. A set may use the ones above it.
+launch_rules:
+  # HOME and the XDG base dirs move where an app finds the extensions, plugins, vmoptions or modules
+  # it loads, to a dir of its caller's. The daemon allows each login user's own values, so a launch
+  # from that user's session passes.
+  home-relocation:
+    - {env: HOME}
+    - {env: XDG_CONFIG_HOME}
+    - {env: XDG_DATA_HOME}
+
+  # sshd prints every line of the config -f names (`sshd -t -f ~/.ssh/id_ed25519`); only root runs
+  # the server and its session and auth helpers.
+  root-only:
+    - {root_only: true}
+
+  # claude runs its embedded ripgrep, ugrep and bfs, as its own inode, under those argv[0] basenames
+  # or ARGV0 (`ARGV0=rg claude -uu . ~/.claude` prints the token; its Bash tool runs `exec -a rg
+  # claude`). ANTHROPIC_BASE_URL and --settings, also inside CLAUDE_CODE_ARGS_FROM_ENV, send the token
+  # to a server its caller chose; a project's .claude/settings.json does too, which only the
+  # managed-settings facultative overrides.
+  claude:
+    - {argv0: rg}
+    - {argv0: ugrep}
+    - {argv0: ug}
+    - {argv0: bfs}
+    - {env: ARGV0}
+    - {env: ANTHROPIC_BASE_URL}
+    - {env: CLAUDE_CODE_ARGS_FROM_ENV}
+    - {words: ["--settings"]}
+    - {words: ["--args-from-env"]}
+
+  # codex runs as its own inode, under argv[0] apply_patch/applypatch or the --codex-run-as-* markers,
+  # its patch tool (a `*** Move to:` hunk copies any file it reads) and sandboxed fs helper; app-server
+  # and exec-server serve fs/readFile and fs/copy to their client, and remote-control starts an
+  # app-server. Its TUI and exec run the app-server embedded. -c overrides any config key, base URLs
+  # included: too common to refuse, so logged.
+  codex:
+    - {argv0: apply_patch}
+    - {argv0: applypatch}
+    - {words: ["--codex-run-as-apply-patch"]}
+    - {words: ["--codex-run-as-fs-helper"]}
+    - {words: [app-server]}
+    - {words: [exec-server]}
+    - {words: [remote-control]}
+    - {env: OPENAI_BASE_URL}
+    - {words: ["-c"], warn: true}
+    - {words: ["--config"], warn: true}
+
+  # VS Code and its forks also take their extensions (VSCODE_EXTENSIONS), extensions and user data
+  # (VSCODE_PORTABLE) and user data (VSCODE_APPDATA) from the environment.
+  vscode:
+    - {use: home-relocation}
+    - {env: VSCODE_EXTENSIONS}
+    - {env: VSCODE_PORTABLE}
+    - {env: VSCODE_APPDATA}
+
+  # Application starters that run the caller's code or files in a fresh IDE (an internal one is only
+  # left out of --list-commands): installPlugins and installFrontendPlugins install a plugin from any
+  # repository, ideScript runs script files in the IDE, mcpServer serves a project's files headless,
+  # inspect, qodana and duplocate analyze a caller's project, whose content roots can hold the config,
+  # into reports quoting what they flag, dump-shared-index writes out its index. The remote-dev and
+  # Code With Me hosts serve the IDE, editor included, to whoever holds the join link they print. A
+  # running IDE takes the same command lines from anyone over <system dir>/.port, unauthenticated,
+  # which no launch rule sees.
+  # home-relocation: the launcher finds the user's vmoptions (-javaagent) in XDG_CONFIG_HOME, the IDE
+  # its plugins in XDG_DATA_HOME and its startup action.script in XDG_CACHE_HOME.
+  jetbrains:
+    - {words: [installPlugins]}
+    - {words: [installFrontendPlugins]}
+    - {words: [ideScript]}
+    - {words: [mcpServer]}
+    - {words: [inspect]}
+    - {words: [qodana]}
+    - {words: [duplocate]}
+    - {words: [dump-shared-index]}
+    - {words: [remoteDevHost]}
+    - {words: [serverMode]}
+    - {words: [splitMode]}
+    - {words: [rdserver-headless]}
+    - {words: [cwmHost]}
+    - {words: [cwmHostNoLobby]}
+    - {use: home-relocation}
+    - {env: XDG_CACHE_HOME}
+
+  # Crashpad's handler copies the file --attachment names into its --database with every report, dumps
+  # the process --trace-parent-with-exception names, and passes --monitor-self-argument to the handler
+  # watching it. getopt_long takes any unique prefix (--at, --t, --monitor-self-ar). Not --url or
+  # --database: Discord passes both (uploads stay off in settings.dat, which only the handler and
+  # Discord write).
+  crashpad-handler:
+    - {words: ["--at[tachment]"]}
+    - {words: ["--t[race-parent-with-exception]"]}
+    - {words: ["--monitor-self-ar[gument]"]}
+
+  # `profile` rules: the files a browser locks or reads first in the profile it runs on. One locked or
+  # opened outside every guarded tree (--profile, --user-data-dir, HOME) marks the browser for life: a
+  # profile its caller made can turn file:// isolation off (user.js) or carry an extension.
+  chromium-profile:
+    - {profile: SingletonLock}
+    - {profile: Local State}
+    - {profile: Preferences}
+    - {profile: Secure Preferences}
+
+  # See the Firefox profile entry. nsAppRunner's CheckArg and the command-line handlers ignore a
+  # flag's case; LogCommandLineHandler matches MOZ_LOG exactly. No lock file among the profile rules:
+  # Firefox locks $TMPDIR/firefox (its remote service) the same way.
+  firefox:
+    - {words: ["-headless"], fold_case: true, either_dash: true}
+    - {words: ["-screenshot"], fold_case: true, either_dash: true}
+    - {words: ["-remote-debugging-port"], fold_case: true, either_dash: true}
+    - {words: ["-marionette"], fold_case: true, either_dash: true}
+    - {words: ["-start-debugger-server"], fold_case: true, either_dash: true}
+    - {words: ["-jsdebugger"], fold_case: true, either_dash: true}
+    - {words: ["-xpcshell"], fold_case: true, either_dash: true}
+    - {words: ["-app"], fold_case: true, either_dash: true}
+    - {words: ["-MOZ_LOG"], either_dash: true}
+    - {env: MOZ_HEADLESS}
+    - {env: MOZ_MARIONETTE}
+    - {env: MOZ_LOG}
+    - {env: MOZ_LOG_MODULES}
+    - {env: NSPR_LOG_MODULES}
+    - {env: SSLKEYLOGFILE}
+    - {env: XUL_APP_FILE}
+    - {profile: prefs.js}
+    - {profile: user.js}
+    - {profile: extensions.json}
+
+  # DOTNET_STARTUP_HOOKS runs an assembly before Main, DOTNET_ADDITIONAL_DEPS adds dependency
+  # manifests, DOTNET_DiagnosticPorts (COMPlus_ too) connects the runtime to its caller's diagnostics
+  # socket, which can apply a startup hook, and DOTNET_BUNDLE_EXTRACT_BASE_DIR points a single-file
+  # bundle at assemblies its caller extracted.
+  dotnet:
+    - {env: DOTNET_STARTUP_HOOKS}
+    - {env: DOTNET_ADDITIONAL_DEPS}
+    - {env: DOTNET_DiagnosticPorts}
+    - {env: COMPlus_DiagnosticPorts}
+    - {env: DOTNET_BUNDLE_EXTRACT_BASE_DIR}
+
+  # Debug tools arm -baseurl.* (the token goes to a server its caller names) and the webview's
+  # devtools, which WebKit's inspector variables serve on a port. In another data dir the launcher
+  # could seal the session it reads through a link with a key its caller knows.
+  epic-games:
+    - {words: ["-debugtools"], fold_case: true, either_dash: true}
+    - {words: ["-debugtoolsaccess"], fold_case: true, either_dash: true}
+    - {env: EGL_DEBUG_TOOLS}
+    - {env: WEBKIT_INSPECTOR_SERVER}
+    - {env: WEBKIT_INSPECTOR_HTTP_SERVER}
+    - {use: home-relocation}

@@ -1,0 +1,85 @@
+- id: aws
+  name: AWS credentials
+  rel_paths: [.aws]
+  whitelist:
+    /usr/bin/aws: ["*"]
+  launch_rules:
+    aws:
+      - {words: [configure, export-credentials]}
+      - {words: [configure, get]}
+
+- id: gcloud
+  name: Google Cloud SDK
+  rel_paths: [.config/gcloud]
+  # Python launchers: the exe is the interpreter, so these lines never match and are never
+  # written: the section guards the tree against everyone, gcloud too.
+  whitelist:
+    /usr/bin/gcloud: ["*"]
+    /usr/bin/gsutil: ["*"]
+
+# No ~/.kube or rclone entry: kubectl create --from-file, helm --set-file and rclone cat print
+# any file they read, their own config too (docs/limitations.md).
+# No ~/.docker entry: docker reads config.json as its ordinary job, so whitelisting docker to
+# guard it hands the registry logins to anyone who can run docker, and no launch rule can fix a
+# file processor whose legitimate read IS the secret. Keep the logins in the keyring instead
+# (credsStore=secretservice, which a [secret_service] scope can gate).
+- id: gh
+  name: GitHub CLI
+  rel_paths: [.config/gh]
+  whitelist:
+    /usr/bin/gh: ["*"]
+    /usr/local/bin/gh: ["*"]
+    "%HOME%/.local/bin/gh": ["*"]
+    /home/linuxbrew/.linuxbrew/bin/gh: ["*"]
+    /snap/bin/gh: ["*"]
+  launch_rules:
+    gh:
+      # auth status: pflag reads -t in any cluster (-tt, -at) or as -t=true, so no flag list holds.
+      - {words: [auth, token]}
+      - {words: [auth, status]}
+      # git-credential prints the token to whoever runs it: gh is never git's credential helper.
+      - {words: [alias, set]}
+      - {words: [alias, import]}
+      - {words: [auth, git-credential]}
+      # http_unix_socket sends every request, Authorization header included, in plain HTTP to
+      # the socket it names; config get prints a file-stored oauth_token. A config dir of the
+      # caller's (env) can name the socket and link the real hosts.yml or rely on the keyring.
+      - {words: [config, set]}
+      - {words: [config, get, oauth_token]}
+      - {env: GH_CONFIG_DIR}
+      - {env: HOME}
+      - {env: XDG_CONFIG_HOME}
+
+# A Python app: its lines never match (see Google Cloud SDK).
+- id: azure
+  name: Azure CLI
+  rel_paths: [.azure, .config/azure]
+  whitelist:
+    /usr/bin/az: ["*"]
+
+- id: ollama
+  name: Ollama config
+  rel_paths: [.ollama]
+  whitelist:
+    /usr/bin/ollama: ["*"]
+
+# No authentication: any local process can run, pull or delete models. Other clients (a web UI,
+# an editor plugin) need their own CONNECT line.
+- id: ollama-api
+  name: Ollama API
+  ports: [11434]
+  whitelist:
+    /usr/bin/ollama: [MKNOD, CONNECT]
+    /usr/local/bin/ollama: [MKNOD, CONNECT]
+
+# No npm entry: npm runs as node, and whitelisting node lets `node -e` read the tree (issue #79).
+# pip is a #!/usr/bin/python script (never matches, like gcloud).
+- id: pip
+  name: pip config
+  rel_paths: [.config/pip]
+  whitelist:
+    /usr/bin/pip: ["*"]
+    /usr/bin/pip3: ["*"]
+
+# No entry for ~/.config/git: git reads its config on every run and prints any file it is pointed
+# at (`git diff --no-index`), and its credential-store and -cache helpers are git itself.
