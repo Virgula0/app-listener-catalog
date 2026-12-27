@@ -76,15 +76,6 @@ jobs:
           ref: main
           persist-credentials: false
 
-      # Until app-listener's main can load a catalog file (Virgula0/app-listener#144). Remove then.
-      - name: Use the app-listener pull request that loads catalogs
-        run: |
-          set -euo pipefail
-          test -d tools/catalogrelease && exit 0
-          git fetch --depth=1 origin refs/pull/144/head
-          git checkout --quiet FETCH_HEAD
-          test -d tools/catalogrelease || { echo "::error::app-listener can't check a catalog release yet"; exit 1; }
-
       - name: Check out the catalog as its submodule
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
